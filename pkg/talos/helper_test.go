@@ -181,6 +181,44 @@ func TestGetNodeAddresses(t *testing.T) {
 				{Type: v1.NodeExternalIP, Address: "2001:1234::123"},
 			},
 		},
+		{
+			name:       "gcp mirrors internal IPs as external IPs",
+			cfg:        cfg,
+			platform:   "gcp",
+			features:   &transformer.NodeFeaturesFlagSpec{ExternalIPFromInternalIP: true},
+			providedIP: "192.168.0.1,fd00:192:168:0::1",
+			ifaces: []network.AddressStatusSpec{
+				{Address: netip.MustParsePrefix("192.168.0.1/24")},
+				{Address: netip.MustParsePrefix("fd00:192:168:0::1/64")},
+				{Address: netip.MustParsePrefix("1.2.3.4/24"), LinkName: "external"},
+				{Address: netip.MustParsePrefix("2001:1234::1/128"), LinkName: "external"},
+			},
+			expected: []v1.NodeAddress{
+				{Type: v1.NodeInternalIP, Address: "192.168.0.1"},
+				{Type: v1.NodeInternalIP, Address: "fd00:192:168::1"},
+				{Type: v1.NodeExternalIP, Address: "192.168.0.1"},
+				{Type: v1.NodeExternalIP, Address: "fd00:192:168::1"},
+				{Type: v1.NodeExternalIP, Address: "1.2.3.4"},
+				{Type: v1.NodeExternalIP, Address: "2001:1234::1"},
+			},
+		},
+		{
+			name:       "mirrored internal IPs prefer IPv6",
+			cfg:        cloudConfig{Global: cloudConfigGlobal{PreferIPv6: true}},
+			platform:   "nocloud",
+			features:   &transformer.NodeFeaturesFlagSpec{ExternalIPFromInternalIP: true},
+			providedIP: "192.168.0.1,fd00:192:168:0::1",
+			ifaces: []network.AddressStatusSpec{
+				{Address: netip.MustParsePrefix("192.168.0.1/24")},
+				{Address: netip.MustParsePrefix("fd00:192:168:0::1/64")},
+			},
+			expected: []v1.NodeAddress{
+				{Type: v1.NodeInternalIP, Address: "fd00:192:168::1"},
+				{Type: v1.NodeInternalIP, Address: "192.168.0.1"},
+				{Type: v1.NodeExternalIP, Address: "fd00:192:168::1"},
+				{Type: v1.NodeExternalIP, Address: "192.168.0.1"},
+			},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			addresses := getNodeAddresses(&tt.cfg, tt.platform, tt.features, strings.Split(tt.providedIP, ","), tt.ifaces)
@@ -188,6 +226,26 @@ func TestGetNodeAddresses(t *testing.T) {
 			assert.Equal(t, tt.expected, addresses)
 		})
 	}
+}
+
+func TestExternalIPFromInternalIPConfiguration(t *testing.T) {
+	cfg, err := readCloudConfig(strings.NewReader(`
+transformations:
+  - name: mirror-internal-ips
+    features:
+      externalIPFromInternalIP: true
+`))
+	assert.NoError(t, err)
+
+	nodeSpec, err := transformer.TransformNode(cfg.Transformations, &runtime.PlatformMetadataSpec{Platform: "gcp"}, nil)
+	assert.NoError(t, err)
+
+	addresses := getNodeAddresses(&cfg, "gcp", &nodeSpec.Features, []string{"192.168.0.1"}, nil)
+
+	assert.Equal(t, []v1.NodeAddress{
+		{Type: v1.NodeInternalIP, Address: "192.168.0.1"},
+		{Type: v1.NodeExternalIP, Address: "192.168.0.1"},
+	}, addresses)
 }
 
 func TestSyncNodeLabels(t *testing.T) {

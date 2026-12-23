@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/siderolabs/talos-cloud-controller-manager/pkg/nodeselector"
 	"github.com/siderolabs/talos-cloud-controller-manager/pkg/transformer"
 	"github.com/siderolabs/talos/pkg/machinery/resources/runtime"
 )
@@ -265,6 +266,68 @@ func TestMatch(t *testing.T) {
 				Platform: "test-platform",
 				Hostname: "test-hostname",
 				Zone:     "us-west1",
+			},
+		},
+		{
+			name: "Enable features from matching transformers",
+			terms: []transformer.NodeTerm{
+				{
+					Name: "first-rule",
+					Features: transformer.NodeFeaturesFlagSpec{
+						PublicIPDiscovery: true,
+					},
+				},
+				{
+					Name: "second-rule",
+					Features: transformer.NodeFeaturesFlagSpec{
+						ExternalIPFromInternalIP: true,
+					},
+				},
+			},
+			metadata: runtime.PlatformMetadataSpec{
+				Platform: "test-platform",
+				Hostname: "test-hostname",
+			},
+			expected: &transformer.NodeSpec{
+				Annotations: map[string]string{},
+				Labels:      map[string]string{},
+				Taints:      map[string]string{},
+				Features: transformer.NodeFeaturesFlagSpec{
+					PublicIPDiscovery:        true,
+					ExternalIPFromInternalIP: true,
+				},
+			},
+		},
+		{
+			name: "Ignore features from non-matching transformers",
+			terms: []transformer.NodeTerm{
+				{
+					Name: "non-matching-rule",
+					NodeSelector: []nodeselector.NodeSelectorTerm{
+						{
+							MatchExpressions: []nodeselector.NodeSelectorRequirement{
+								{
+									Key:      "platform",
+									Operator: "In",
+									Values:   []string{"other-platform"},
+								},
+							},
+						},
+					},
+					Features: transformer.NodeFeaturesFlagSpec{
+						PublicIPDiscovery:        true,
+						ExternalIPFromInternalIP: true,
+					},
+				},
+			},
+			metadata: runtime.PlatformMetadataSpec{
+				Platform: "test-platform",
+				Hostname: "test-hostname",
+			},
+			expected: &transformer.NodeSpec{
+				Annotations: map[string]string{},
+				Labels:      map[string]string{},
+				Taints:      map[string]string{},
 			},
 		},
 		{

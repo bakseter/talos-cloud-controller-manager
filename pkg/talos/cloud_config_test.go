@@ -3,6 +3,9 @@ package talos
 import (
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestReadCloudConfigEmpty(t *testing.T) {
@@ -31,10 +34,13 @@ transformations:
       operator: In
       values:
       - cluter
-    annotations:
-      cluster-platform: "{{ .Platform }}"
-    labels:
-      node-role.kubernetes.io/web: ""
+  annotations:
+    cluster-platform: "{{ .Platform }}"
+  labels:
+    node-role.kubernetes.io/web: ""
+  features:
+    publicIPDiscovery: true
+    externalIPFromInternalIP: true
 `))
 	if err != nil {
 		t.Fatalf("Should succeed when a valid config is provided: %s", err)
@@ -43,4 +49,8 @@ transformations:
 	if !cfg.Global.PreferIPv6 {
 		t.Errorf("incorrect preferIPv6: %v", cfg.Global.PreferIPv6)
 	}
+
+	require.Len(t, cfg.Transformations, 1)
+	assert.True(t, cfg.Transformations[0].Features.PublicIPDiscovery)
+	assert.True(t, cfg.Transformations[0].Features.ExternalIPFromInternalIP)
 }
